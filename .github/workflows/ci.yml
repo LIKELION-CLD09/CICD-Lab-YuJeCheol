@@ -43,5 +43,13 @@ jobs:
       - name: 5. JUnit 테스트 실행
         run: ./gradlew test --no-daemon
 
-      - name: 6. 실행 가능한 Boot JAR 빌드 확인
+      - name: 6. JUnit HTML 테스트 리포트 업로드
+        if: always() # 성공하든 안 하든 반드시 업로드
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-test-report
+          path: app/build/reports/tests/test/
+          retention-days: 7
+
+      - name: 7. 실행 가능한 Boot JAR 빌드 확인
         run: ./gradlew bootJar -x test --no-daemon
