@@ -1,0 +1,106 @@
+﻿apiVersion: argoproj.io/v1alpha1
+kind: Rollout # 점진적 카나리 배포를 제어하기 위한 Argo Rollouts 리소스
+metadata:
+  name: my-app-canary
+  namespace: deploy-lab
+spec:
+  replicas: 2 # 원래 4였지만 성능 이슈로 2로 바꿈
+  revisionHistoryLimit: 3 # 롤백을 위해 이전 배포 기록을 최대 3개까지 보관
+  selector:
+    matchLabels:
+      app: my-app-canary
+  template:
+    metadata:
+      labels:
+        app: my-app-canary
+    spec:
+      containers:
+        - name: my-app
+          image: my-app:v1
+          imagePullPolicy: IfNotPresent # 외부 레지스트리 대신 로컬(Minikube) 이미지를 우선 사용
+          ports:
+            - containerPort: 8080
+          env:
+            # 👇 자바 한 마리가 램을 너무 많이 먹지 않도록 256MB로 제한!
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xms128m -Xmx256m"
+            - name: DB_URL
+              value: "jdbc:mysql://host.minikube.internal:3306/reservation?serverTimezone=Asia/Seoul&characterEncoding=UTF-8"
+            - name: DB_USERNAME
+              value: "reservation_app"
+            - name: JPA_DDL_AUTO
+              value: "update"
+            - name: SEED_ADMIN_EMAIL
+              value: "admin@yion.com"
+          envFrom:
+            - secretRef:
+                name: app-secret
+          readinessProbe: # 새 버전 앱이 트래픽을 받을 준비가 되었는지 확인하는 헬스체크
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 15 # 컨테이너 시작 후 15초 대기 뒤 검사 시작
+            periodSeconds: 5 # 이후 5초 간격으로 정상 여부 확인
+  strategy:
+    canary:
+      stableService: my-app-stable-svc # 기존 안정 버전(v1) 트래픽을 처리하는 서비스
+      canaryService: my-app-canary-svc # 새로 배포된 버전(v2) 트래픽을 처리하는 서비스
+      trafficRouting:
+        nginx:
+          # Nginx Ingress를 제어해 설정된 비율(%)대로 정밀하게 트래픽을 쪼개어 전달함
+          stableIngress: my-app-rollout-ingress
+      steps:
+        - setWeight: 20 # 1단계: 전체 트래픽의 20%만 새 버전으로 유입
+        - pause: {} # 관리자 승인(promote) 전까지 20% 상태로 일시 정지
+        - setWeight: 50 # 2단계: 승인 시 전체 트래픽의 50%를 새 버전으로 유입
+        - pause: {} # 다시 관리자 승인 전까지 50% 상태로 일시 정지
+        - setWeight: 100 # 3단계: 최종 승인 시 100% 새 버전으로 전환 완료
+---
+# 1. 기존 안정 버전(Stable) 파드로 트래픽을 연결하는 서비스
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-stable-svc
+  namespace: deploy-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: my-app-canary # Argo Rollouts가 배포 상태에 따라 기존 버전 Pod만 바라보도록 자동 제어함
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+# 2. 새 버전(Canary) 파드로 트래픽을 연결하는 서비스
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-canary-svc
+  namespace: deploy-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: my-app-canary # Argo Rollouts가 새 버전 Pod만 바라보도록 자동 제어함
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+# 3. 외부 요청을 받아 Nginx 컨트롤러를 통해 비율(20% -> 50% -> 100%)대로 분배하는 진입점
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: my-app-rollout-ingress
+  namespace: deploy-lab
+spec:
+  ingressClassName: nginx # Minikube에서 'minikube addons enable ingress'가 켜져 있어야 동작함
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: my-app-stable-svc
+                port:
+                  number: 80

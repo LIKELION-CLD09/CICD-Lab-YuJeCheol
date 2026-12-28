@@ -1,0 +1,7 @@
+# terraform.tfvars 예시
+
+db_password         = ""
+seed_admin_password = ""
+seed_user_password  = ""
+jwt_secret          = ""
+

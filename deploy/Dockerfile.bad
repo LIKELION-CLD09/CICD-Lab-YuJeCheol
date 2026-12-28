@@ -1,0 +1,2 @@
+﻿FROM alpine:3.20
+ENTRYPOINT ["sh", "-c", "echo '[FATAL] Database connection refused! Application failed to start.'; exit 1"]

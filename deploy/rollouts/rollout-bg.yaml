@@ -1,0 +1,75 @@
+﻿apiVersion: argoproj.io/v1alpha1
+kind: Rollout # 기본 Deployment 대신 블루/그린 배포를 지원하는 Argo Rollouts 리소스
+metadata:
+  name: my-app-bg
+  namespace: deploy-lab
+spec:
+  replicas: 2 # 서버(Pod)를 2대 유지하여 고가용성 확보
+  revisionHistoryLimit: 3 # 롤백을 위해 이전 배포 기록을 최대 3개까지 보관
+  selector:
+    matchLabels:
+      app: my-app-bg
+  template:
+    metadata:
+      labels:
+        app: my-app-bg
+    spec:
+      containers:
+        - name: my-app
+          image: my-app:v1
+          imagePullPolicy: IfNotPresent # 외부 레지스트리 대신 로컬(Minikube) 이미지를 우선 사용
+          ports:
+            - containerPort: 8080
+          env:
+            - name: DB_URL
+              value: "jdbc:mysql://host.minikube.internal:3306/reservation?serverTimezone=Asia/Seoul&characterEncoding=UTF-8"
+            - name: DB_USERNAME
+              value: "reservation_app"
+            - name: JPA_DDL_AUTO
+              value: "update"
+            - name: SEED_ADMIN_EMAIL
+              value: "admin@yion.com"
+          envFrom:
+            - secretRef:
+                name: app-secret
+          readinessProbe: # 새 버전 앱이 트래픽을 받을 준비가 되었는지 확인하는 헬스체크
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 15 # 컨테이너 시작 후 15초 대기 뒤 검사 시작
+            periodSeconds: 5 # 이후 5초 간격으로 정상 여부 확인
+  strategy:
+    blueGreen:
+      activeService: my-app-bg-active # 실제 운영 트래픽이 연결되는 서비스 (Blue)
+      previewService: my-app-bg-preview # 배포 전 테스트용 미리보기 서비스 (Green)
+      autoPromotionEnabled: false # 새 버전이 나와도 바로 운영으로 넘기지 않고 대기시키는 옵션임!
+---
+# 1. 실제 사용자(운영) 트래픽을 받는 서비스
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-bg-active
+  namespace: deploy-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: my-app-bg # Argo Rollouts가 배포 상태에 따라 active 버전의 Pod로 라벨을 자동 제어함
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+# 2. 새 버전 배포 후 운영 전환 전, 미리 테스트해 볼 수 있는 서비스
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-bg-preview
+  namespace: deploy-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: my-app-bg # Argo Rollouts가 새 버전(Green)의 Pod만 바라보도록 자동 제어함
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
