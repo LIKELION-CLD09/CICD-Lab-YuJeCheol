@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: reservation
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=MySQL;NON_KEYWORDS=USER
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Seoul
+
+app:
+  jwt:
+    secret: test-only-jwt-secret-key-minimum-32-bytes-long!
+    access-token-expiration: 30m
+    refresh-token-expiration: 7d
+  seed:
+    admin-email: admin@yion.com
+    admin-password: Admin1234!
+    user-password: User1234!
+  version: v1
+  color: blue
+
+storage:
+  s3:
+    endpoint: http://localhost:9000
+    region: ap-northeast-2
+    bucket: lab-uploads
+    access-key: minioadmin
+    secret-key: minioadmin123
+    path-style-access: true
