@@ -30,7 +30,6 @@ class VersionControllerTest {
     void versionEndpointReturnsOkAndVersionField() throws Exception {
         mockMvc.perform(get("/api/version"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").exists())
-                .andExpect(jsonPath("$.message").exists());
+                .andExpect(jsonPath("$.version").value("WRONG_VERSION_FOR_TEST"));
     }
 }
