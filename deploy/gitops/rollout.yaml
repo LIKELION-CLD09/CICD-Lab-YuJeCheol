@@ -1,0 +1,62 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: my-app-gitops
+  namespace: deploy-lab
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: my-app-gitops
+  template:
+    metadata:
+      labels:
+        app: my-app-gitops
+    spec:
+      containers:
+        - name: my-app
+          image: ghcr.io/likelion-cld09/cicd-lab-yujecheol:sha-76e195e
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xms128m -Xmx256m"
+            - name: DB_URL
+              value: "jdbc:mysql://host.minikube.internal:3306/reservation?serverTimezone=Asia/Seoul&characterEncoding=UTF-8"
+            - name: DB_USERNAME
+              value: "reservation_app"
+            - name: JPA_DDL_AUTO
+              value: "update"
+            - name: SEED_ADMIN_EMAIL
+              value: "admin@yion.com"
+          envFrom:
+            - secretRef:
+                name: app-secret
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 5
+  strategy:
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: { duration: 15s }
+        - setWeight: 100
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-gitops-svc
+  namespace: deploy-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: my-app-gitops
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
